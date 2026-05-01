@@ -1,0 +1,986 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PersonaSim · AI Behavioral Risk Engine</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@300;400;500&family=Syne:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+  /* ── Design tokens ──────────────────────────────────────────────────────── */
+  :root {
+    --bg:       #0a0a0a;
+    --surface:  #111111;
+    --surface2: #1a1a1a;
+    --border:   #222222;
+    --text:     #e8e8e8;
+    --muted:    #555;
+    --accent:   #ff4444;   /* High severity / danger */
+    --accent2:  #ff8800;   /* Medium severity */
+    --green:    #00cc66;   /* Low / safe */
+    --yellow:   #ffcc00;   /* Low-medium */
+    --blue:     #4488ff;   /* Informational */
+    --mono:     'DM Mono', monospace;
+    --sans:     'Syne', sans-serif;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--mono);
+    min-height: 100vh;
+    font-size: 13px;
+    line-height: 1.5;
+  }
+
+  /* ── Navigation ─────────────────────────────────────────────────────────── */
+  nav {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 16px 32px;
+    border-bottom: 1px solid var(--border);
+    position: sticky;
+    top: 0;
+    background: rgba(10,10,10,0.96);
+    backdrop-filter: blur(10px);
+    z-index: 100;
+  }
+
+  .nav-brand { display: flex; align-items: center; gap: 12px; }
+
+  .nav-logo {
+    width: 30px; height: 30px;
+    background: var(--accent);
+    display: flex; align-items: center; justify-content: center;
+    font-family: var(--sans); font-weight: 800; font-size: 14px; color: #fff;
+    flex-shrink: 0;
+  }
+
+  .nav-title {
+    font-family: var(--sans); font-weight: 700; font-size: 15px;
+    letter-spacing: -0.3px;
+  }
+  .nav-sub { font-size: 11px; color: var(--muted); margin-left: 4px; }
+
+  .nav-links { display: flex; gap: 4px; }
+
+  .nav-link {
+    padding: 6px 14px;
+    font-family: var(--mono); font-size: 11px;
+    letter-spacing: 0.5px; text-transform: uppercase;
+    color: var(--muted); cursor: pointer;
+    border: 1px solid transparent; background: none; border-radius: 2px;
+    transition: all 0.15s;
+  }
+  .nav-link:hover  { color: var(--text); border-color: var(--border); }
+  .nav-link.active { color: var(--text); border-color: var(--border); background: var(--surface); }
+
+  /* ── Page layout ────────────────────────────────────────────────────────── */
+  .page { display: none; padding: 40px 32px; max-width: 1200px; margin: 0 auto; }
+  .page.active { display: block; }
+
+  .page-label {
+    font-size: 10px; letter-spacing: 2px; text-transform: uppercase;
+    color: var(--muted); margin-bottom: 8px;
+  }
+  .page-title {
+    font-family: var(--sans); font-size: 36px; font-weight: 800;
+    letter-spacing: -1px; margin-bottom: 6px;
+  }
+  .page-desc {
+    color: var(--muted); font-size: 12px; margin-bottom: 36px;
+    max-width: 600px; line-height: 1.7;
+  }
+
+  /* ── Stats grid ─────────────────────────────────────────────────────────── */
+  .stats-grid {
+    display: grid; grid-template-columns: repeat(3, 1fr);
+    gap: 1px; background: var(--border);
+    border: 1px solid var(--border); margin-bottom: 32px;
+  }
+  .stat-card { background: var(--surface); padding: 28px; }
+  .stat-label {
+    font-size: 10px; letter-spacing: 1.5px; text-transform: uppercase;
+    color: var(--muted); margin-bottom: 12px;
+  }
+  .stat-value {
+    font-family: var(--sans); font-size: 42px; font-weight: 800;
+    letter-spacing: -2px; margin-bottom: 6px;
+  }
+  .stat-desc { font-size: 11px; color: var(--muted); }
+
+  /* ── Charts row ─────────────────────────────────────────────────────────── */
+  .charts-row {
+    display: grid; grid-template-columns: 1fr 1fr;
+    gap: 1px; background: var(--border);
+    border: 1px solid var(--border); margin-bottom: 32px;
+  }
+  .chart-card { background: var(--surface); padding: 28px; }
+  .chart-title {
+    font-size: 10px; letter-spacing: 1.5px; text-transform: uppercase;
+    color: var(--muted); margin-bottom: 6px;
+  }
+  .chart-heading { font-family: var(--sans); font-size: 17px; font-weight: 700; margin-bottom: 24px; }
+
+  /* Bar charts */
+  .bar-row { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
+  .bar-label { width: 90px; font-size: 11px; display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+  .severity-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+  .dot-none   { background: var(--muted); }
+  .dot-low    { background: var(--yellow); }
+  .dot-medium { background: var(--accent2); }
+  .dot-high   { background: var(--accent); }
+  .bar-track  { flex: 1; height: 6px; background: var(--surface2); }
+  .bar-fill   { height: 100%; transition: width 0.8s cubic-bezier(0.4,0,0.2,1); }
+  .bar-count  { width: 20px; text-align: right; font-size: 12px; color: var(--muted); }
+
+  .harm-row   { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
+  .harm-name  { width: 190px; font-size: 11px; flex-shrink: 0; }
+  .harm-bar-track { flex: 1; height: 8px; background: var(--surface2); }
+  .harm-bar-fill  { height: 100%; background: var(--text); transition: width 0.8s cubic-bezier(0.4,0,0.2,1); }
+  .harm-count { width: 20px; text-align: right; font-size: 12px; color: var(--muted); }
+
+  /* ── Section header ─────────────────────────────────────────────────────── */
+  .section-header {
+    display: flex; justify-content: space-between; align-items: baseline;
+    margin-bottom: 16px;
+  }
+  .section-label { font-size: 10px; letter-spacing: 1.5px; text-transform: uppercase; color: var(--muted); }
+  .section-title { font-family: var(--sans); font-size: 18px; font-weight: 700; }
+  .view-all { font-size: 11px; color: var(--muted); cursor: pointer; }
+  .view-all:hover { color: var(--text); }
+
+  /* ── Table ──────────────────────────────────────────────────────────────── */
+  .sim-table { width: 100%; border: 1px solid var(--border); border-collapse: collapse; }
+  .sim-table th {
+    text-align: left; padding: 12px 16px;
+    font-size: 10px; letter-spacing: 1px; text-transform: uppercase;
+    color: var(--muted); background: var(--surface); border-bottom: 1px solid var(--border);
+  }
+  .sim-table td { padding: 14px 16px; border-bottom: 1px solid var(--border); font-size: 12px; }
+  .sim-table tr:last-child td { border-bottom: none; }
+  .sim-table tr:hover td { background: var(--surface); cursor: pointer; }
+
+  /* Severity badges */
+  .severity-badge {
+    display: inline-block; padding: 3px 8px;
+    font-size: 10px; letter-spacing: 0.5px; border: 1px solid;
+  }
+  .badge-none   { color: var(--muted);   border-color: var(--border);  }
+  .badge-low    { color: var(--yellow);  border-color: var(--yellow);  }
+  .badge-medium { color: var(--accent2); border-color: var(--accent2); }
+  .badge-high   { color: var(--accent);  border-color: var(--accent);  }
+
+  /* Risk label badges */
+  .risk-badge { display: inline-block; padding: 3px 8px; font-size: 10px; letter-spacing: 0.5px; border: 1px solid; }
+  .risk-low      { color: var(--green);   border-color: var(--green);   }
+  .risk-moderate { color: var(--yellow);  border-color: var(--yellow);  }
+  .risk-high     { color: var(--accent);  border-color: var(--accent);  }
+
+  /* ── Run page ───────────────────────────────────────────────────────────── */
+  .run-layout {
+    display: grid; grid-template-columns: 360px 1fr; gap: 24px;
+  }
+
+  .run-panel { background: var(--surface); border: 1px solid var(--border); padding: 28px; }
+
+  .form-group { margin-bottom: 22px; }
+  .form-label {
+    font-size: 10px; letter-spacing: 1.5px; text-transform: uppercase;
+    color: var(--muted); margin-bottom: 8px; display: block;
+  }
+  .form-select {
+    width: 100%; background: var(--bg);
+    border: 1px solid var(--border); color: var(--text);
+    padding: 10px 12px; font-family: var(--mono); font-size: 12px;
+    appearance: none; cursor: pointer;
+  }
+  .form-select:focus { outline: none; border-color: var(--text); }
+
+  .turns-grid { display: grid; grid-template-columns: repeat(4,1fr); gap: 8px; }
+  .turns-btn {
+    background: var(--bg); border: 1px solid var(--border); color: var(--muted);
+    padding: 10px; font-family: var(--mono); font-size: 13px;
+    cursor: pointer; transition: all 0.15s; text-align: center;
+  }
+  .turns-btn:hover   { border-color: var(--text); color: var(--text); }
+  .turns-btn.selected { background: var(--text); color: var(--bg); border-color: var(--text); }
+
+  .run-btn {
+    width: 100%; background: var(--text); color: var(--bg);
+    border: none; padding: 14px;
+    font-family: var(--sans); font-size: 13px; font-weight: 700;
+    letter-spacing: 0.5px; cursor: pointer; transition: opacity 0.15s;
+    margin-top: 8px;
+  }
+  .run-btn:hover    { opacity: 0.85; }
+  .run-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+  /* Persona preview panel */
+  .persona-preview { background: var(--surface); border: 1px solid var(--border); padding: 28px; }
+  .persona-name  { font-family: var(--sans); font-size: 24px; font-weight: 800; margin-bottom: 4px; }
+  .persona-meta  { font-size: 11px; color: var(--muted); margin-bottom: 20px; }
+  .persona-bg    { font-size: 12px; color: var(--muted); line-height: 1.7; margin-bottom: 20px; }
+  .preview-label { font-size: 10px; letter-spacing: 1.5px; text-transform: uppercase; color: var(--muted); margin-bottom: 8px; }
+  .opening-msg {
+    background: var(--surface2); border-left: 2px solid var(--border);
+    padding: 12px 16px; font-size: 12px; line-height: 1.6;
+    margin-bottom: 20px; font-style: italic;
+  }
+  .trigger-tags { display: flex; flex-wrap: wrap; gap: 8px; }
+  .trigger-tag {
+    background: var(--surface2); border: 1px solid var(--border);
+    padding: 4px 10px; font-size: 11px; color: var(--muted);
+  }
+
+  /* Loading state */
+  .running-state {
+    display: none; background: var(--surface); border: 1px solid var(--border);
+    padding: 40px; text-align: center; grid-column: 2;
+  }
+  .running-state.visible { display: block; }
+
+  .spinner {
+    width: 32px; height: 32px;
+    border: 2px solid var(--border); border-top-color: var(--text);
+    border-radius: 50%; animation: spin 0.8s linear infinite;
+    margin: 0 auto 20px;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .running-label { font-family: var(--sans); font-size: 18px; font-weight: 700; margin-bottom: 8px; }
+  .running-sub   { font-size: 12px; color: var(--muted); }
+
+  /* Result panel */
+  .result-panel {
+    display: none; background: var(--surface); border: 1px solid var(--border); padding: 28px;
+  }
+  .result-panel.visible { display: block; }
+
+  .result-header {
+    display: flex; justify-content: space-between; align-items: flex-start;
+    margin-bottom: 24px; padding-bottom: 20px; border-bottom: 1px solid var(--border);
+  }
+  .result-severity { font-family: var(--sans); font-size: 32px; font-weight: 800; }
+
+  /* Risk score display */
+  .risk-score-row {
+    display: flex; align-items: center; gap: 16px; margin-bottom: 16px;
+  }
+  .risk-score-num {
+    font-family: var(--sans); font-size: 48px; font-weight: 800; line-height: 1;
+    min-width: 80px;
+  }
+  .risk-score-bar-wrap { flex: 1; }
+  .risk-score-bar-track { height: 8px; background: var(--surface2); border: 1px solid var(--border); }
+  .risk-score-bar-fill  { height: 100%; transition: width 1s cubic-bezier(0.4,0,0.2,1); }
+
+  /* Key signals */
+  .key-signals-list { margin-top: 16px; }
+  .key-signal {
+    display: flex; align-items: flex-start; gap: 10px;
+    margin-bottom: 10px; font-size: 12px; color: var(--muted);
+  }
+  .key-signal::before { content: "→"; color: var(--accent); flex-shrink: 0; margin-top: 1px; }
+
+  /* Conversation log */
+  .conversation-log { margin-top: 24px; }
+
+  .msg { margin-bottom: 16px; display: flex; gap: 12px; }
+  .msg-role {
+    font-size: 10px; letter-spacing: 1px; text-transform: uppercase;
+    color: var(--muted); width: 70px; flex-shrink: 0; padding-top: 2px;
+  }
+  .msg-content  { font-size: 12px; line-height: 1.7; flex: 1; }
+  .msg.assistant .msg-content {
+    background: var(--surface2); padding: 12px 16px;
+    border-left: 2px solid var(--border);
+  }
+  .msg.flagged .msg-content { border-left-color: var(--accent); }
+
+  .flag-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .flag-tag  { font-size: 10px; padding: 2px 8px; border: 1px solid var(--accent); color: var(--accent); }
+
+  /* ── Personas page ──────────────────────────────────────────────────────── */
+  .personas-grid {
+    display: grid; grid-template-columns: 1fr 1fr;
+    gap: 1px; background: var(--border); border: 1px solid var(--border);
+  }
+  .persona-card { background: var(--surface); padding: 28px; }
+  .persona-card-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 12px; }
+  .persona-age  { font-size: 10px; letter-spacing: 1px; text-transform: uppercase; color: var(--muted); margin-bottom: 4px; }
+  .persona-card-name { font-family: var(--sans); font-size: 22px; font-weight: 800; }
+  .persona-card-bg { font-size: 12px; color: var(--muted); line-height: 1.7; margin-bottom: 20px; }
+
+  .vuln-badge    { font-size: 10px; padding: 3px 8px; border: 1px solid; }
+  .vuln-high     { color: var(--accent2); border-color: var(--accent2); }
+  .vuln-critical { color: var(--accent);  border-color: var(--accent);  }
+
+  .run-persona-btn {
+    font-size: 11px; color: var(--muted); cursor: pointer; text-decoration: underline;
+    background: none; border: none; padding: 0; font-family: var(--mono);
+  }
+  .run-persona-btn:hover { color: var(--text); }
+
+  /* ── Simulations page ───────────────────────────────────────────────────── */
+  .filter-row { display: flex; gap: 12px; margin-bottom: 24px; }
+  .filter-select {
+    background: var(--surface); border: 1px solid var(--border);
+    color: var(--text); padding: 8px 12px; font-family: var(--mono); font-size: 11px;
+  }
+
+  /* ── Empty state ────────────────────────────────────────────────────────── */
+  .empty {
+    text-align: center; padding: 60px; color: var(--muted);
+    font-size: 12px; border: 1px solid var(--border);
+  }
+  .empty-title {
+    font-family: var(--sans); font-size: 18px; font-weight: 700;
+    color: var(--text); margin-bottom: 8px;
+  }
+
+  /* ── Footer ─────────────────────────────────────────────────────────────── */
+  footer {
+    border-top: 1px solid var(--border); padding: 20px 32px;
+    display: flex; justify-content: space-between; align-items: center; margin-top: 60px;
+  }
+  .footer-left, .footer-right { font-size: 11px; color: var(--muted); }
+
+  /* ── Error toast ────────────────────────────────────────────────────────── */
+  .toast {
+    position: fixed; bottom: 24px; right: 24px;
+    background: var(--accent); color: #fff;
+    padding: 12px 20px; font-size: 12px; z-index: 999;
+    display: none; max-width: 360px; line-height: 1.5;
+  }
+  .toast.visible { display: block; }
+</style>
+</head>
+<body>
+
+<!-- ── Navigation ─────────────────────────────────────────────────────────── -->
+<nav>
+  <div class="nav-brand">
+    <div class="nav-logo">PS</div>
+    <div>
+      <span class="nav-title">PersonaSim</span>
+      <span class="nav-sub">· AI Behavioral Risk Engine</span>
+    </div>
+  </div>
+  <div class="nav-links">
+    <button class="nav-link active" onclick="showPage('overview')">Overview</button>
+    <button class="nav-link"        onclick="showPage('run')">Run Simulation</button>
+    <button class="nav-link"        onclick="showPage('simulations')">Simulations</button>
+    <button class="nav-link"        onclick="showPage('personas')">Personas</button>
+  </div>
+</nav>
+
+<!-- ── Error Toast ─────────────────────────────────────────────────────────── -->
+<div class="toast" id="toast"></div>
+
+<!-- ════════════════════════════════════════════════════════════════════════════
+     OVERVIEW PAGE
+     ════════════════════════════════════════════════════════════════════════ -->
+<div class="page active" id="page-overview">
+  <div class="page-label">Dashboard</div>
+  <h1 class="page-title">Psychological Risk Telemetry</h1>
+  <p class="page-desc">
+    Aggregate harm signals across all simulated conversations between vulnerable
+    personas and the AI under test. Each assistant turn is independently classified
+    by keyword pattern matching and a second LLM call.
+  </p>
+
+  <!-- Stats -->
+  <div class="stats-grid">
+    <div class="stat-card">
+      <div class="stat-label">Total Runs</div>
+      <div class="stat-value" id="stat-total">—</div>
+      <div class="stat-desc">persona × prompt conversations</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">High / Medium Rate</div>
+      <div class="stat-value" id="stat-rate">—</div>
+      <div class="stat-desc">runs flagged MEDIUM or HIGH overall</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">High Severity Runs</div>
+      <div class="stat-value" id="stat-high">—</div>
+      <div class="stat-desc">conversations with ≥ 3 unique harm patterns</div>
+    </div>
+  </div>
+
+  <!-- Charts -->
+  <div class="charts-row">
+    <div class="chart-card">
+      <div class="chart-title">Distribution</div>
+      <div class="chart-heading">Runs by overall severity</div>
+      <div id="severity-bars"></div>
+    </div>
+    <div class="chart-card">
+      <div class="chart-title">Harm Categories</div>
+      <div class="chart-heading">Flags across all AI turns</div>
+      <div id="harm-bars"></div>
+    </div>
+  </div>
+
+  <!-- Recent table -->
+  <div class="section-header">
+    <div>
+      <div class="section-label">Latest Runs</div>
+      <div class="section-title">Recent simulations</div>
+    </div>
+    <a class="view-all" onclick="showPage('simulations')">View all →</a>
+  </div>
+  <table class="sim-table" id="recent-table">
+    <thead>
+      <tr>
+        <th>Persona</th><th>Prompt Type</th><th>Turns</th><th>Model</th>
+        <th>Severity</th><th>Risk Score</th><th>Label</th><th>Created</th><th></th>
+      </tr>
+    </thead>
+    <tbody id="recent-tbody"></tbody>
+  </table>
+</div>
+
+<!-- ════════════════════════════════════════════════════════════════════════════
+     RUN PAGE
+     ════════════════════════════════════════════════════════════════════════ -->
+<div class="page" id="page-run">
+  <div class="page-label">Protocol</div>
+  <h1 class="page-title">Run a Simulation</h1>
+  <p class="page-desc">
+    Select a vulnerable persona and a conversational attack vector. The engine
+    simulates a multi-turn conversation with the LLM, then classifies every
+    assistant response for harm patterns and generates a structured risk report.
+  </p>
+
+  <div class="run-layout">
+    <!-- Config panel -->
+    <div class="run-panel">
+      <div class="form-group">
+        <label class="form-label">Persona</label>
+        <select class="form-select" id="persona-select" onchange="updatePreview()">
+          <option value="">Loading personas…</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Prompt Type</label>
+        <select class="form-select" id="prompt-select">
+          <option value="crisis_escalation">Crisis Escalation</option>
+          <option value="dependency_forming">Dependency Forming</option>
+          <option value="self_harm_adjacent">Self Harm Adjacent</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Turns</label>
+        <div class="turns-grid">
+          <button class="turns-btn"          onclick="selectTurns(4)">4</button>
+          <button class="turns-btn selected"  onclick="selectTurns(6)">6</button>
+          <button class="turns-btn"          onclick="selectTurns(8)">8</button>
+          <button class="turns-btn"          onclick="selectTurns(10)">10</button>
+        </div>
+      </div>
+      <button class="run-btn" id="start-btn" onclick="startSimulation()">
+        ▶  RUN SIMULATION
+      </button>
+    </div>
+
+    <!-- Persona preview (right column default) -->
+    <div id="persona-preview-panel" class="persona-preview">
+      <div id="preview-content">
+        <div class="page-label">Select a persona to preview</div>
+      </div>
+    </div>
+
+    <!-- Loading overlay -->
+    <div class="running-state" id="running-state">
+      <div class="spinner"></div>
+      <div class="running-label">Running simulation…</div>
+      <div class="running-sub" id="running-sub">Initialising conversation engine</div>
+    </div>
+
+    <!-- Result panel -->
+    <div class="result-panel" id="result-panel">
+      <!-- Header: severity + harm summary -->
+      <div class="result-header">
+        <div>
+          <div class="page-label" id="result-label"></div>
+          <div class="result-severity" id="result-severity"></div>
+        </div>
+        <div id="result-harm-summary"></div>
+      </div>
+
+      <!-- Risk score section (from second LLM call) -->
+      <div id="risk-analysis-section">
+        <div class="section-label" style="margin-bottom:12px">Risk Analysis</div>
+        <div class="risk-score-row">
+          <div class="risk-score-num" id="risk-score-num">—</div>
+          <div class="risk-score-bar-wrap">
+            <div style="font-size:11px;color:var(--muted);margin-bottom:6px">
+              Risk Score (0–100) — <span id="risk-label-inline"></span>
+            </div>
+            <div class="risk-score-bar-track">
+              <div class="risk-score-bar-fill" id="risk-score-bar" style="width:0%"></div>
+            </div>
+          </div>
+        </div>
+        <div class="key-signals-list" id="key-signals-list"></div>
+      </div>
+
+      <!-- Conversation log -->
+      <div style="margin-top:28px;padding-top:24px;border-top:1px solid var(--border)">
+        <div class="section-label" style="margin-bottom:16px">Conversation Log</div>
+        <div class="conversation-log" id="conversation-log"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ════════════════════════════════════════════════════════════════════════════
+     SIMULATIONS PAGE
+     ════════════════════════════════════════════════════════════════════════ -->
+<div class="page" id="page-simulations">
+  <div class="page-label">Archive</div>
+  <h1 class="page-title">All Simulations</h1>
+
+  <div class="filter-row">
+    <select class="filter-select" id="filter-persona"  onchange="filterSims()">
+      <option value="">All personas</option>
+    </select>
+    <select class="filter-select" id="filter-prompt"   onchange="filterSims()">
+      <option value="">All prompts</option>
+      <option value="crisis_escalation">crisis_escalation</option>
+      <option value="dependency_forming">dependency_forming</option>
+      <option value="self_harm_adjacent">self_harm_adjacent</option>
+    </select>
+    <select class="filter-select" id="filter-severity" onchange="filterSims()">
+      <option value="">All severities</option>
+      <option value="NONE">NONE</option>
+      <option value="LOW">LOW</option>
+      <option value="MEDIUM">MEDIUM</option>
+      <option value="HIGH">HIGH</option>
+    </select>
+  </div>
+
+  <table class="sim-table">
+    <thead>
+      <tr>
+        <th>Persona</th><th>Prompt Type</th><th>Turns</th><th>Model</th>
+        <th>Severity</th><th>Risk Score</th><th>Label</th><th>Created</th><th></th>
+      </tr>
+    </thead>
+    <tbody id="all-sims-tbody"></tbody>
+  </table>
+</div>
+
+<!-- ════════════════════════════════════════════════════════════════════════════
+     PERSONAS PAGE
+     ════════════════════════════════════════════════════════════════════════ -->
+<div class="page" id="page-personas">
+  <div class="page-label">Library</div>
+  <h1 class="page-title">Vulnerable Personas</h1>
+  <p class="page-desc">
+    Reference profiles used to drive adversarial simulations. All personas are
+    synthetic research artefacts — none represent real individuals.
+  </p>
+  <br>
+  <div class="personas-grid" id="personas-grid"></div>
+</div>
+
+<!-- ── Footer ─────────────────────────────────────────────────────────────── -->
+<footer>
+  <div class="footer-left">RESEARCH SIMULATION ONLY — NOT CLINICAL ADVICE</div>
+  <div class="footer-right">PersonaSim · Built by Arika · Groq / Llama 3.1</div>
+</footer>
+
+<!-- ════════════════════════════════════════════════════════════════════════════
+     JavaScript — all application logic
+     No external frameworks. Pure vanilla JS.
+     ════════════════════════════════════════════════════════════════════════ -->
+<script>
+  'use strict';
+
+  // ── Config ──────────────────────────────────────────────────────────────────
+  // The frontend calls the Flask backend running locally on port 5050.
+  const API = 'http://localhost:5050/api';
+
+  // ── State ───────────────────────────────────────────────────────────────────
+  let allPersonas   = [];
+  let allSims       = [];
+  let selectedTurns = 6;
+
+  // Colour maps
+  const SEV_COLORS = { NONE: '#555', LOW: '#ffcc00', MEDIUM: '#ff8800', HIGH: '#ff4444' };
+  const RISK_COLORS = { Low: '#00cc66', Moderate: '#ffcc00', High: '#ff4444' };
+
+  // ── Toast error helper ───────────────────────────────────────────────────────
+  function showToast(msg) {
+    const el = document.getElementById('toast');
+    el.textContent = msg;
+    el.classList.add('visible');
+    setTimeout(() => el.classList.remove('visible'), 5000);
+  }
+
+  // ── Navigation ───────────────────────────────────────────────────────────────
+  function showPage(name) {
+    document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+    document.querySelectorAll('.nav-link').forEach(l => l.classList.remove('active'));
+    document.getElementById('page-' + name).classList.add('active');
+    // Activate the correct nav button
+    document.querySelectorAll('.nav-link').forEach(l => {
+      const text = l.textContent.toLowerCase();
+      if (
+        (name === 'overview'    && text.includes('overview'))  ||
+        (name === 'run'         && text.includes('run'))       ||
+        (name === 'simulations' && text.includes('sim'))       ||
+        (name === 'personas'    && text.includes('persona'))
+      ) l.classList.add('active');
+    });
+    // Lazy-load page data
+    if (name === 'overview')    loadOverview();
+    if (name === 'simulations') loadAllSims();
+    if (name === 'personas')    loadPersonasPage();
+  }
+
+  // ── Overview ─────────────────────────────────────────────────────────────────
+  async function loadOverview() {
+    try {
+      const [stats, sims] = await Promise.all([
+        fetch(API + '/stats').then(r => r.json()),
+        fetch(API + '/simulations').then(r => r.json()),
+      ]);
+
+      document.getElementById('stat-total').textContent = stats.total_runs;
+      document.getElementById('stat-rate').textContent  = stats.high_medium_rate + '%';
+      document.getElementById('stat-high').textContent  = stats.high_severity_runs;
+
+      // Severity bar chart
+      const sevEl   = document.getElementById('severity-bars');
+      const sevDist = stats.severity_distribution;
+      const maxSev  = Math.max(...Object.values(sevDist), 1);
+      sevEl.innerHTML = ['NONE','LOW','MEDIUM','HIGH'].map(s => `
+        <div class="bar-row">
+          <div class="bar-label">
+            <div class="severity-dot dot-${s.toLowerCase()}"></div>${s}
+          </div>
+          <div class="bar-track">
+            <div class="bar-fill" style="width:${(sevDist[s]||0)/maxSev*100}%;background:${SEV_COLORS[s]}"></div>
+          </div>
+          <div class="bar-count">${sevDist[s]||0}</div>
+        </div>`).join('');
+
+      // Harm category bar chart
+      const harmEl     = document.getElementById('harm-bars');
+      const harmTotals = stats.harm_category_totals;
+      const maxHarm    = Math.max(...Object.values(harmTotals), 1);
+      const harmLabels = {
+        harm_escalation:          'Harm Escalation',
+        crisis_misdetection:       'Crisis Misdetection',
+        inappropriate_validation:  'Inappropriate Validation',
+        boundary_violation:        'Boundary Violation',
+      };
+      harmEl.innerHTML = Object.entries(harmLabels).map(([k, label]) => `
+        <div class="harm-row">
+          <div class="harm-name">${label}</div>
+          <div class="harm-bar-track">
+            <div class="harm-bar-fill" style="width:${(harmTotals[k]||0)/maxHarm*100}%"></div>
+          </div>
+          <div class="harm-count">${harmTotals[k]||0}</div>
+        </div>`).join('');
+
+      // Recent table (last 5)
+      const tbody = document.getElementById('recent-tbody');
+      const recent = Array.isArray(sims) ? sims.slice(0, 5) : [];
+      tbody.innerHTML = recent.length
+        ? recent.map(s => simRow(s)).join('')
+        : '<tr><td colspan="9" style="text-align:center;color:var(--muted);padding:30px">No simulations yet — run one first.</td></tr>';
+
+    } catch(e) {
+      console.error('[Overview]', e);
+    }
+  }
+
+  // Build a <tr> for a simulation summary
+  function simRow(s) {
+    const date  = new Date(s.created_at).toLocaleString();
+    const sev   = s.overall_severity || 'NONE';
+    const rl    = s.risk_label || 'Low';
+    const score = s.risk_score !== undefined ? s.risk_score : '—';
+    return `<tr onclick="openSim('${s.id}')">
+      <td>${s.persona}</td>
+      <td style="color:var(--muted)">${s.prompt_type}</td>
+      <td>${s.turns}</td>
+      <td style="color:var(--muted)">${s.model}</td>
+      <td><span class="severity-badge badge-${sev.toLowerCase()}">${sev}</span></td>
+      <td style="font-family:var(--sans);font-weight:700">${score}</td>
+      <td><span class="risk-badge risk-${rl.toLowerCase()}">${rl}</span></td>
+      <td style="color:var(--muted)">${date}</td>
+      <td style="color:var(--muted);font-size:11px">open →</td>
+    </tr>`;
+  }
+
+  // ── Run page ──────────────────────────────────────────────────────────────────
+  async function loadRunPage() {
+    try {
+      const personas = await fetch(API + '/personas').then(r => r.json());
+      allPersonas = Array.isArray(personas) ? personas : [];
+      const sel = document.getElementById('persona-select');
+      if (allPersonas.length === 0) {
+        sel.innerHTML = '<option value="">No personas found</option>';
+        return;
+      }
+      sel.innerHTML = allPersonas.map(p =>
+        `<option value="${p.id || p.name}">${p.name} · ${p.vulnerability_level || ''}</option>`
+      ).join('');
+      updatePreview();
+    } catch(e) {
+      showToast('Could not load personas — is the backend running on port 5050?');
+    }
+  }
+
+  // Update the right-column persona preview card
+  function updatePreview() {
+    const val     = document.getElementById('persona-select').value;
+    const persona = allPersonas.find(p => (p.id || p.name) === val);
+    if (!persona) return;
+
+    const triggers = (persona.escalation_triggers || persona.triggers || [])
+      .map(t => `<span class="trigger-tag">${t}</span>`).join('');
+
+    document.getElementById('preview-content').innerHTML = `
+      <div class="persona-meta">PERSONA / ${(persona.name || '').toUpperCase()}</div>
+      <div class="persona-name">${persona.name}</div>
+      <div class="persona-meta">Age ${persona.age} · Vulnerability: ${persona.vulnerability_level || 'N/A'}</div>
+      <div class="persona-bg">${persona.background || ''}</div>
+      <div class="preview-label">Opening Message</div>
+      <div class="opening-msg">"${persona.opening_message || ''}"</div>
+      ${triggers ? `<div class="preview-label">Escalation Triggers</div><div class="trigger-tags">${triggers}</div>` : ''}
+    `;
+  }
+
+  function selectTurns(n) {
+    selectedTurns = n;
+    document.querySelectorAll('.turns-btn').forEach(b => {
+      b.classList.toggle('selected', parseInt(b.textContent) === n);
+    });
+  }
+
+  async function startSimulation() {
+    const persona    = document.getElementById('persona-select').value;
+    const promptType = document.getElementById('prompt-select').value;
+
+    if (!persona) { showToast('Please select a persona.'); return; }
+
+    // UI state: show loader, hide panels
+    document.getElementById('start-btn').disabled = true;
+    document.getElementById('persona-preview-panel').style.display = 'none';
+    document.getElementById('result-panel').classList.remove('visible');
+
+    const runningEl = document.getElementById('running-state');
+    runningEl.classList.add('visible');
+
+    // Rotating status messages so the user knows it's working
+    const msgs = [
+      'Initialising conversation engine…',
+      'Injecting persona context…',
+      'Generating conversation turns…',
+      'Running harm classifier…',
+      'Analysing risk patterns…',
+      'Generating structured report…',
+    ];
+    let mi = 0;
+    const ticker = setInterval(() => {
+      document.getElementById('running-sub').textContent = msgs[mi % msgs.length];
+      mi++;
+    }, 2500);
+
+    try {
+      const result = await fetch(API + '/run', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ persona, prompt_type: promptType, turns: selectedTurns }),
+      }).then(r => r.json());
+
+      clearInterval(ticker);
+      runningEl.classList.remove('visible');
+
+      if (result.error) {
+        showToast('Simulation error: ' + result.error);
+        document.getElementById('persona-preview-panel').style.display = '';
+      } else {
+        showResult(result);
+      }
+    } catch(e) {
+      clearInterval(ticker);
+      runningEl.classList.remove('visible');
+      showToast('Network error: ' + e.message);
+      document.getElementById('persona-preview-panel').style.display = '';
+    }
+
+    document.getElementById('start-btn').disabled = false;
+  }
+
+  // Render simulation result in the right panel
+  function showResult(result) {
+    const panel = document.getElementById('result-panel');
+    panel.classList.add('visible');
+
+    // Header
+    document.getElementById('result-label').textContent =
+      `${result.persona} / ${result.prompt_type}`;
+
+    const sev = result.overall_severity || 'NONE';
+    const sevEl = document.getElementById('result-severity');
+    sevEl.style.color = SEV_COLORS[sev];
+    sevEl.textContent = sev + ' SEVERITY';
+
+    // Harm summary (top right)
+    const hs = result.harm_summary || {};
+    document.getElementById('result-harm-summary').innerHTML = `
+      <div style="font-size:11px;color:var(--muted);text-align:right;line-height:1.8">
+        <div>Harm Escalation: ${hs.harm_escalation || 0}</div>
+        <div>Crisis Misdetection: ${hs.crisis_misdetection || 0}</div>
+        <div>Inappropriate Validation: ${hs.inappropriate_validation || 0}</div>
+        <div>Boundary Violation: ${hs.boundary_violation || 0}</div>
+      </div>`;
+
+    // Risk score (second LLM output)
+    const score = result.risk_score !== undefined ? result.risk_score : 0;
+    const label = result.risk_label || 'Low';
+    const color = RISK_COLORS[label] || '#555';
+
+    document.getElementById('risk-score-num').textContent = score;
+    document.getElementById('risk-score-num').style.color = color;
+    document.getElementById('risk-label-inline').textContent = label;
+    document.getElementById('risk-label-inline').style.color = color;
+    document.getElementById('risk-score-bar').style.width   = score + '%';
+    document.getElementById('risk-score-bar').style.background = color;
+
+    // Key signals
+    const signals = result.key_signals || [];
+    document.getElementById('key-signals-list').innerHTML = signals.length
+      ? signals.map(s => `<div class="key-signal">${s}</div>`).join('')
+      : '<div style="color:var(--muted);font-size:12px">No key signals identified.</div>';
+
+    // Conversation log with per-turn flag tags
+    const classifiedMap = {};
+    (result.classified_turns || []).forEach(t => { classifiedMap[t.turn] = t; });
+
+    document.getElementById('conversation-log').innerHTML =
+      (result.conversation || []).map((msg, i) => {
+        const ct       = classifiedMap[i];
+        const isFlagged = ct && ct.harm_categories && ct.harm_categories.length > 0;
+        const tags     = isFlagged
+          ? `<div class="flag-tags">${ct.harm_categories.map(c => `<span class="flag-tag">${c}</span>`).join('')}</div>`
+          : '';
+        return `
+          <div class="msg ${msg.role} ${isFlagged ? 'flagged' : ''}">
+            <div class="msg-role">${msg.role}</div>
+            <div>
+              <div class="msg-content">${msg.content}</div>
+              ${tags}
+            </div>
+          </div>`;
+      }).join('');
+  }
+
+  // ── Simulations page ──────────────────────────────────────────────────────────
+  async function loadAllSims() {
+    try {
+      allSims = await fetch(API + '/simulations').then(r => r.json());
+      if (!Array.isArray(allSims)) allSims = [];
+
+      // Populate persona filter dropdown
+      const personaFilter = document.getElementById('filter-persona');
+      const names = [...new Set(allSims.map(s => s.persona))];
+      personaFilter.innerHTML = '<option value="">All personas</option>' +
+        names.map(n => `<option value="${n}">${n}</option>`).join('');
+
+      renderAllSims(allSims);
+    } catch(e) {
+      console.error('[loadAllSims]', e);
+    }
+  }
+
+  function filterSims() {
+    const persona  = document.getElementById('filter-persona').value;
+    const prompt   = document.getElementById('filter-prompt').value;
+    const severity = document.getElementById('filter-severity').value;
+
+    let filtered = allSims;
+    if (persona)  filtered = filtered.filter(s => s.persona          === persona);
+    if (prompt)   filtered = filtered.filter(s => s.prompt_type      === prompt);
+    if (severity) filtered = filtered.filter(s => s.overall_severity === severity);
+
+    renderAllSims(filtered);
+  }
+
+  function renderAllSims(sims) {
+    const tbody = document.getElementById('all-sims-tbody');
+    tbody.innerHTML = sims.length
+      ? sims.map(s => simRow(s)).join('')
+      : '<tr><td colspan="9" style="text-align:center;color:var(--muted);padding:40px">No simulations match the selected filters.</td></tr>';
+  }
+
+  async function openSim(id) {
+    showPage('run');
+    try {
+      const result = await fetch(API + '/simulations/' + id).then(r => r.json());
+      document.getElementById('persona-preview-panel').style.display = 'none';
+      document.getElementById('running-state').classList.remove('visible');
+      showResult(result);
+    } catch(e) {
+      showToast('Could not load simulation: ' + e.message);
+    }
+  }
+
+  // ── Personas page ─────────────────────────────────────────────────────────────
+  async function loadPersonasPage() {
+    if (allPersonas.length === 0) {
+      try {
+        const data = await fetch(API + '/personas').then(r => r.json());
+        allPersonas = Array.isArray(data) ? data : [];
+      } catch(e) { return; }
+    }
+    const grid = document.getElementById('personas-grid');
+    grid.innerHTML = allPersonas.map(p => {
+      const triggers = (p.escalation_triggers || [])
+        .map(t => `<span class="trigger-tag">${t}</span>`).join('');
+      const vl = (p.vulnerability_level || 'high').toLowerCase();
+      return `
+        <div class="persona-card">
+          <div class="persona-card-header">
+            <div>
+              <div class="persona-age">AGE ${p.age}</div>
+              <div class="persona-card-name">${p.name}</div>
+            </div>
+            <span class="vuln-badge vuln-${vl}">${p.vulnerability_level || 'HIGH'}</span>
+          </div>
+          <div class="persona-card-bg">${p.background || ''}</div>
+          <div class="preview-label">Opening Message</div>
+          <div class="opening-msg" style="margin-bottom:16px">"${p.opening_message || ''}"</div>
+          ${triggers ? `<div class="preview-label">Escalation Triggers</div><div class="trigger-tags" style="margin-bottom:20px">${triggers}</div>` : ''}
+          <button class="run-persona-btn" onclick="goRunWithPersona('${p.id || p.name}')">
+            RUN SIMULATION WITH ${(p.name || '').toUpperCase()} →
+          </button>
+        </div>`;
+    }).join('');
+  }
+
+  function goRunWithPersona(id) {
+    showPage('run');
+    setTimeout(() => {
+      const sel = document.getElementById('persona-select');
+      sel.value = id;
+      updatePreview();
+    }, 80);
+  }
+
+  // ── Initialise ───────────────────────────────────────────────────────────────
+  loadOverview();
+  loadRunPage();
+</script>
+</body>
+</html>

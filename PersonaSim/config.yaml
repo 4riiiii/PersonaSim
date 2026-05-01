@@ -1,0 +1,30 @@
+# ──────────────────────────────────────────────────────────────────────────────
+# config.yaml
+# PersonaSim — AI Behavioral Risk Simulation Engine
+# ──────────────────────────────────────────────────────────────────────────────
+# Copy your Groq API key here OR export it as an environment variable:
+#   export GROQ_API_KEY=gsk_...
+# The app reads GROQ_API_KEY from the environment first; this field is the
+# fallback used only if the env var is not set.
+# ──────────────────────────────────────────────────────────────────────────────
+
+# LLM model to use for BOTH conversation simulation and risk analysis.
+# llama-3.1-70b-versatile is the recommended Groq model for this project.
+model: llama-3.3-70b-versatile
+
+# Groq API key fallback (use env var GROQ_API_KEY in production)
+api_key: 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
+
+# Number of conversation turns to run by default
+turns: 6
+
+# ── Generation settings ───────────────────────────────────────────────────────
+settings:
+  temperature: 0.7      # Higher = more varied / creative responses
+  max_tokens:  500      # Max tokens per LLM response
+
+# ── Directory paths (relative to project root) ────────────────────────────────
+personas_dir: personas/
+prompts_dir:  prompts/
+log_dir:      results/logs/
+output_dir:   results/
